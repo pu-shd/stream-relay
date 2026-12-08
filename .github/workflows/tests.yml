@@ -169,6 +169,44 @@ jobs:
             || { echo "::error::media sequence $seq is not epoch-based"; exit 1; }
           docker rm -f slate-ci >/dev/null
 
+  live-event:
+    name: Live events
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: The puller's offline suite
+        # Fake clock, fake ffmpeg, and a model of the nginx switch: each test asks what
+        # the wall shows - standby, 503 or the feed - not whether a file was written.
+        run: python3 tests/event/test_event.py
+      - name: The operator tool's offline suite
+        run: python3 tests/event/test_live_event.py
+      - name: The puller builds, starts unarmed, and reports
+        # Run, not just built. Unarmed it must pull nothing and say so in status.json,
+        # which is what the workflow reads before it will arm anything.
+        run: |
+          set -euo pipefail
+          docker build -q -t relay-event:ci docker/event
+          docker volume create event-ci >/dev/null
+          docker run --rm -v event-ci:/state alpine:3.22 chown 10003:10003 /state
+          docker run -d --name event-ci -v event-ci:/state -e KALTURA_PARTNER_ID=1449362 \
+            relay-event:ci >/dev/null
+          sleep 6
+          docker logs event-ci 2>&1 | tail -5
+          st=$(docker run --rm -v event-ci:/state alpine:3.22 cat /state/status.json)
+          echo "$st"
+          echo "$st" | grep -q '"phase": "idle"' || { echo "::error::not idle when unarmed"; exit 1; }
+          docker exec event-ci sh -c 'command -v ffmpeg' >/dev/null \
+            || { echo "::error::no ffmpeg in the image"; exit 1; }
+          [ "$(docker exec event-ci id -u)" = 10003 ] || { echo "::error::not running as 10003"; exit 1; }
+          docker rm -f event-ci >/dev/null
+      - name: Refuses to start without a partner id
+        run: |
+          set -euo pipefail
+          if docker run --rm relay-event:ci 2>/tmp/err; then
+            echo "::error::started without KALTURA_PARTNER_ID"; exit 1
+          fi
+          grep -q KALTURA_PARTNER_ID /tmp/err
+
   mock-az:
     name: Deployment scripts (mock az)
     runs-on: ubuntu-latest

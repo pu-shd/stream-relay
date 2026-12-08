@@ -164,6 +164,32 @@ not verified on Apple TVs** — rehearse on one display.
 The watchdog knows the flag: missing publishers become warnings, while a frozen slate on air,
 a flag older than `max_hours`, and a stuck gap become problems.
 
+## Live events
+
+One channel can carry a live event in place of its standby, behind its unchanged URL
+(`live_event` in the config repo's `relay.yml`).
+
+`docker/event/` runs **all the time**, like the slate, and does nothing until armed. The
+config repo's `Live event` workflow runs `scripts/live_event.py on --entry <id>` as the
+runner's account, which writes one control file into the maintenance directory. From
+there the container decides:
+
+- It pulls the Kaltura entry's public HLS manifest with `ffmpeg -c copy` and pushes it over
+  SRT into the feed path. MediaMTX admits a publisher on that path from the container's
+  `/32` only, which stands in for a passphrase there.
+- It writes `on-air` (nginx then serves the feed in place of the channel) only once the
+  feed's media sequence has advanced twice, so a broadcast that has not started never
+  reaches the wall.
+- It returns the channel to its standby **by itself** after `stale_seconds` without a new
+  segment, or after `max_hours`, and stays there until armed again. `off` does the same
+  on demand.
+- Each switch is wrapped in a 503 `gap` on that channel's playlists, as with the slate:
+  both directions jump between unrelated MediaMTX media sequences.
+
+Why ffmpeg rather than MediaMTX's own HLS source: tried first against a live Kaltura entry,
+the HLS muxer crashed after about a minute with `unable to extract DTS: too many reordered
+frames`. ffmpeg copying the same stream in over SRT ran clean, at ~3 % of a core.
+
 ## Access control
 
 The NSG is the boundary. No WAF, no CDN.
@@ -257,6 +283,8 @@ already gone.
 tests/mock-az/run.sh                      # 37 assertions, offline, no cloud
 tests/host/run.sh                         # the host layer's drift logic
 python3 tests/watchdog/test_watchdog.py   # 27 tests, stdlib, no network
+python3 tests/event/test_event.py         # the live-event puller: fake clock, fake ffmpeg
+python3 tests/event/test_live_event.py    # its operator tool
 tests/integration/test-live-relay.sh      # against a real deployment
 ```
 

@@ -36,10 +36,25 @@ if [ -d "$STAGE/slate" ]; then
   install -m 0644 "$STAGE/slate/slate.png"  "$PROJECT/slate/slate.png"
 fi
 
+# The live-event puller's build context. Optional for the same reason.
+if [ -d "$STAGE/event" ]; then
+  install -d -m 0755 "$PROJECT/event"
+  install -m 0644 "$STAGE/event/Dockerfile" "$PROJECT/event/Dockerfile"
+  install -m 0755 "$STAGE/event/event.py"   "$PROJECT/event/event.py"
+fi
+
 # The slate's output, owned by the uid it runs as (docker/slate/Dockerfile; a cross-repo
 # test pins the two together). nginx and the watchdog read it; nothing else writes it.
 SLATE_UID=10002
 install -d -m 0755 -o "$SLATE_UID" -g "$SLATE_UID" /srv/relay-slate
+
+# The live-event puller's state: `on-air` and `gap`, which nginx tests for on every
+# request to the event channel, and status.json, which the live-event workflow reads.
+# Owned by the uid the puller runs as (docker/event/Dockerfile; a test pins the two).
+# Only the puller writes it: the operator arms an event through the maintenance
+# directory below, and the puller decides when the wall actually switches.
+EVENT_UID=10003
+install -d -m 0755 -o "$EVENT_UID" -g "$EVENT_UID" /srv/relay-event
 
 # The maintenance flag directory, owned by the Actions runner's account. Setting and
 # clearing the flag is the whole of the maintenance workflow, and giving the runner this
