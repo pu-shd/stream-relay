@@ -11,6 +11,7 @@ import importlib.util
 import json
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 spec = importlib.util.spec_from_file_location("event", ROOT / "docker" / "event" / "event.py")
 ev = importlib.util.module_from_spec(spec)
+sys.modules["event"] = ev   # dataclasses resolve annotations through sys.modules
 spec.loader.exec_module(ev)
 
 ENTRY = "1_z9af9mxz"
